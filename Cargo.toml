@@ -1,0 +1,30 @@
+[package]
+name = "coqui-serial"
+description = "Serial console transports: a local device and a raw TCP socket, over one line-settings vocabulary and one byte-sink trait"
+version = "0.1.0"
+edition = "2024"
+publish = false
+# No `license` field: this crate does not currently ship a LICENSE file, and
+# declaring a licence it does not carry is a claim it cannot support. Restore
+# the field together with the file, never before it.
+readme = "README.md"
+exclude = [".*", "*.local.*"]
+
+[lib]
+name = "coqui_serial"
+path = "src/lib.rs"
+
+[features]
+# A default build is std-only and pulls in nothing: the settings
+# vocabulary, `ByteSink`, `join_with_timeout`, and the plain-socket
+# transport.
+default = ["tcp"]
+# `tcp::connect` -- a raw TCP byte stream. std only.
+tcp = []
+# `device::open` -- a real local COM/tty port. `serialport` is MPL-2.0,
+# so it is opt-in rather than a default: a consumer that only wants the
+# network transport never links it.
+serial = ["dep:serialport"]
+
+[dependencies]
+serialport = { version = "4", optional = true }
