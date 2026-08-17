@@ -124,3 +124,16 @@ pub trait ByteSink: Send + Sync {
     fn on_bytes(&self, data: &[u8]);
     fn on_closed(&self, reason: &str);
 }
+
+/// A serial byte stream over a **WebSocket** -- Proxmox `termproxy`,
+/// TrueNAS webshell, ttyd, and a range of BMC web consoles.
+///
+/// Behind a feature because it is the only transport here that needs a
+/// TLS stack: `tungstenite` and `rustls` are real weight, and the
+/// existing `serial` feature already sets the precedent that a consumer
+/// linking one transport must not pay for the others.
+///
+/// Folded in from the former `batey-serial-ws` crate on 2026-08-17,
+/// which had redeclared [`ByteSink`] rather than using it.
+#[cfg(feature = "ws")]
+pub mod ws;

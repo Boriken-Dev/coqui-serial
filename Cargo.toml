@@ -25,6 +25,14 @@ tcp = []
 # so it is opt-in rather than a default: a consumer that only wants the
 # network transport never links it.
 serial = ["dep:serialport"]
+# `ws::connect` -- a serial stream over a WebSocket. The only transport
+# here that needs a TLS stack, so it is opt-in on the same reasoning as
+# `serial`: a consumer that wants a plain socket never links rustls.
+ws = ["dep:tungstenite", "dep:rustls", "dep:webpki-roots", "dep:rustls-pemfile"]
 
 [dependencies]
+tungstenite = { version = "0.30", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "ring"], optional = true }
+webpki-roots = { version = "1", optional = true }
+rustls-pemfile = { version = "2", optional = true }
 serialport = { version = "4", optional = true }
