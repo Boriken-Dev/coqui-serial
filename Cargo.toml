@@ -29,10 +29,27 @@ serial = ["dep:serialport"]
 # here that needs a TLS stack, so it is opt-in on the same reasoning as
 # `serial`: a consumer that wants a plain socket never links rustls.
 ws = ["dep:tungstenite", "dep:rustls", "dep:webpki-roots", "dep:rustls-pemfile"]
+# The `serialbridge` binary -- the SERVER side that the client transports
+# above are tested against. Folded in from its own crate on 2026-08-17:
+# it is the fixture that makes `tcp` provable without hardware, and it
+# belongs beside the thing it proves. Opt-in because a library consumer
+# has no use for a CLI, and `clap` is not a dependency they should carry.
+bridge = ["dep:clap"]
 
 [dependencies]
 tungstenite = { version = "0.30", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"], optional = true }
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "ring"], optional = true }
 webpki-roots = { version = "1", optional = true }
 rustls-pemfile = { version = "2", optional = true }
+clap = { version = "4", features = ["derive"], optional = true }
 serialport = { version = "4", optional = true }
+
+# `required-features`, so a plain `cargo build` of the library does not
+# try to compile a CLI it has no dependencies for. `serial` comes along
+# because the bridge's real-device mode needs it -- and that module is
+# already `#[cfg(feature = "serial")]`, which now reads THIS crate's
+# feature and means the same thing it always did.
+[[bin]]
+name = "serialbridge"
+path = "src/bin/serialbridge/main.rs"
+required-features = ["bridge", "serial"]
