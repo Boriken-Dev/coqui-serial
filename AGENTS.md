@@ -17,6 +17,9 @@ DataBits / Parity / StopBits / FlowControl        // the vocabulary, no encoding
 device::open(device, &PortSettings, sink)   -> DeviceSession    (feature "serial")
 tcp::connect(host, port, sink)              -> TcpSession       (feature "tcp")
 
+testing::{run_loopback(port), run_pair(a, b)}        // blocking servers, all interfaces
+testing::{serve_loopback(listener), serve_pair(la, lb)}  // on listeners you hold (bind port 0)
+
 <session>::write(&[u8]) / <session>::close()
 join_with_timeout(handle, timeout)          // unconditional; see below
 ```
@@ -96,8 +99,8 @@ about RFC 2217's value tables, which left with the tables. The crate doc's
 example is a doctest and does run.
 
 Do not read that as "untested and therefore free to change". It means the
-proof is elsewhere: `tcp` is exercised end to end by consumers against a
-loopback bridge, and `device` has never been run against real hardware at
+proof is elsewhere: `tcp` is exercised end to end by consumers against the
+`testing` loopback and pair, and `device` has never been run against real hardware at
 all (see below). A change here is checked by a consumer's live run, not by
 `cargo test`.
 
@@ -125,3 +128,11 @@ what a default build pulls in before adding anything to `Cargo.toml`.
 - A clean `tcp` round trip proves nothing about framing. A socket has no
   baud rate, no parity bit and no shift register, so the two claims must
   never be conflated in a report.
+
+## The `serialbridge` example
+
+`cargo run --example serialbridge -- loopback|pair|serial` is the command line
+over `testing`, plus a `serial` mode that bridges a real port (needs
+`--features serial`). It is an example, not a binary: the crate ships no
+program. Its `testing` tests bind port 0 on 127.0.0.1 and never open a serial
+port.

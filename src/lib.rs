@@ -7,6 +7,7 @@
 //! |---|---|---|
 //! | `device` | a local `COM*` / `/dev/tty*` port | `serial` |
 //! | [`tcp`] | a raw socket to a console server | `tcp` (default) |
+//! | [`testing`] | an echo server and a socket-pair "cable" to prove `tcp` against | none |
 //!
 //! `device` is a code span and `tcp` a link on purpose: `device` exists
 //! only under the non-default `serial` feature, so an intra-doc link to it
@@ -107,6 +108,7 @@ mod settings;
 pub mod device;
 #[cfg(feature = "tcp")]
 pub mod tcp;
+pub mod testing;
 
 pub use join::join_with_timeout;
 pub use settings::{DataBits, FlowControl, Parity, PortSettings, StopBits};
@@ -125,15 +127,5 @@ pub trait ByteSink: Send + Sync {
     fn on_closed(&self, reason: &str);
 }
 
-/// A serial byte stream over a **WebSocket** -- Proxmox `termproxy`,
-/// TrueNAS webshell, ttyd, and a range of BMC web consoles.
-///
-/// Behind a feature because it is the only transport here that needs a
-/// TLS stack: `tungstenite` and `rustls` are real weight, and the
-/// existing `serial` feature already sets the precedent that a consumer
-/// linking one transport must not pay for the others.
-///
-/// Folded in from the former `batey-serial-ws` crate on 2026-08-17,
-/// which had redeclared [`ByteSink`] rather than using it.
 #[cfg(feature = "ws")]
 pub mod ws;

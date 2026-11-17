@@ -33,15 +33,20 @@
 //! read a clean run through this tool as evidence those settings work
 //! against real hardware.
 
-mod bridge;
-mod pair;
+// The loopback and pair servers are the library's `testing` module; this
+// file is their command line, plus the real-port `serial` mode.
+use coqui_serial::testing::{run_loopback, run_pair};
+
 #[cfg(feature = "serial")]
 mod serial;
 
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
-#[command(name = "serialbridge", about = "Serial over TCP: bridge, loopback, or pair")]
+#[command(
+    name = "serialbridge",
+    about = "Serial over TCP: bridge, loopback, or pair"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -91,8 +96,14 @@ enum Command {
 fn main() {
     let cli = Cli::parse();
     let result = match cli.command {
-        Command::Loopback { port } => bridge::run_loopback(port),
-        Command::Pair { a, b } => pair::run_pair(a, b),
+        Command::Loopback { port } => {
+            eprintln!("serialbridge: loopback listening on 0.0.0.0:{port}");
+            run_loopback(port)
+        }
+        Command::Pair { a, b } => {
+            eprintln!("serialbridge: pair on 0.0.0.0:{a} (A) and 0.0.0.0:{b} (B)");
+            run_pair(a, b)
+        }
         #[cfg(feature = "serial")]
         Command::Serial { device, port, baud } => serial::run_serial(&device, port, baud),
     };
