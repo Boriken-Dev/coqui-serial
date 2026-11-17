@@ -51,8 +51,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::join::join_with_timeout;
 use crate::ByteSink;
+use crate::join::join_with_timeout;
 
 /// A live socket, plus the reader thread draining it into the sink.
 #[derive(Debug)]
@@ -69,11 +69,7 @@ pub struct TcpSession {
 /// [`TcpSession::close`] can be noticed in bounded time — a close that
 /// cannot bound how long its reader takes to exit is a close that cannot
 /// bound anything at all.
-pub fn connect(
-    host: &str,
-    port: u16,
-    sink: Arc<dyn ByteSink>,
-) -> std::io::Result<Arc<TcpSession>> {
+pub fn connect(host: &str, port: u16, sink: Arc<dyn ByteSink>) -> std::io::Result<Arc<TcpSession>> {
     let stream = TcpStream::connect((host, port))?;
     stream.set_nodelay(true)?;
     let mut reader = stream.try_clone()?;

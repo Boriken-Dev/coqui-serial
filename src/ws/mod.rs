@@ -76,5 +76,5 @@ mod session;
 mod tls;
 
 pub use dialect::{Dialect, Handshake, Raw};
-pub use session::{connect, WsParams, WsSession};
-pub use tls::{parse_trust_mode, TrustMode};
+pub use session::{WsParams, WsSession, connect};
+pub use tls::{TrustMode, parse_trust_mode};

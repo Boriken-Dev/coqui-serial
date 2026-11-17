@@ -25,8 +25,17 @@ pub(crate) fn encode_path_for_request(path: &str) -> String {
     let mut out = String::with_capacity(path.len());
     for b in path.bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' | b'?'
-            | b'&' | b'=' => out.push(b as char),
+            b'A'..=b'Z'
+            | b'a'..=b'z'
+            | b'0'..=b'9'
+            | b'-'
+            | b'_'
+            | b'.'
+            | b'~'
+            | b'/'
+            | b'?'
+            | b'&'
+            | b'=' => out.push(b as char),
             _ => out.push_str(&format!("%{b:02X}")),
         }
     }
@@ -59,7 +68,11 @@ pub(crate) fn encode_query_component(value: &str) -> String {
 pub(crate) fn request_target(path: &str, query: &[(String, String)]) -> String {
     let mut full = encode_path_for_request(path);
     for (i, (key, value)) in query.iter().enumerate() {
-        full.push(if i == 0 && !full.contains('?') { '?' } else { '&' });
+        full.push(if i == 0 && !full.contains('?') {
+            '?'
+        } else {
+            '&'
+        });
         full.push_str(&encode_query_component(key));
         full.push('=');
         full.push_str(&encode_query_component(value));

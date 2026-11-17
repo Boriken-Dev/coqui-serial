@@ -23,8 +23,8 @@
 use std::io;
 use std::sync::Arc;
 
-use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::client::WebPkiServerVerifier;
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{DigitallySignedStruct, RootCertStore, SignatureScheme};
 
@@ -183,9 +183,18 @@ mod tests {
 
     #[test]
     fn trust_mode_parses_the_three_documented_values() {
-        assert!(matches!(parse_trust_mode(None, None), Ok(TrustMode::System)));
-        assert!(matches!(parse_trust_mode(Some(""), None), Ok(TrustMode::System)));
-        assert!(matches!(parse_trust_mode(Some("SYSTEM"), None), Ok(TrustMode::System)));
+        assert!(matches!(
+            parse_trust_mode(None, None),
+            Ok(TrustMode::System)
+        ));
+        assert!(matches!(
+            parse_trust_mode(Some(""), None),
+            Ok(TrustMode::System)
+        ));
+        assert!(matches!(
+            parse_trust_mode(Some("SYSTEM"), None),
+            Ok(TrustMode::System)
+        ));
         assert!(matches!(
             parse_trust_mode(Some("insecure"), None),
             Ok(TrustMode::Insecure)

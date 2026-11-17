@@ -12,11 +12,11 @@ use tungstenite::error::Error as WsError;
 use tungstenite::handshake::client::generate_key;
 use tungstenite::protocol::{Message, WebSocket};
 use tungstenite::stream::MaybeTlsStream;
-use tungstenite::{client_tls_with_config, Connector};
+use tungstenite::{Connector, client_tls_with_config};
 
 use super::dialect::{Dialect, Handshake};
 use super::encode::request_target;
-use super::tls::{client_config, TrustMode};
+use super::tls::{TrustMode, client_config};
 
 /// How long to wait for the TCP connection itself. Without a bound, a
 /// dead host stalls the calling thread for the OS default, which can be
@@ -36,13 +36,6 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// wake to recheck their stop flag. Short so `close()` reclaims a thread
 /// promptly instead of waiting out a full keepalive interval.
 const TICK: Duration = Duration::from_millis(200);
-
-/// What a session hands its inbound bytes to.
-///
-/// Deliberately a trait this crate defines rather than a callback type
-/// borrowed from a consumer: it is the one place a plugin's observer, a
-/// test's `Vec`, and a CLI's stdout all meet, and none of them should
-/// have to know about the others.
 
 /// Everything [`connect`] needs that is not the host and port.
 #[derive(Debug, Clone)]
@@ -112,7 +105,10 @@ fn connect_timeout(host: &str, port: u16) -> io::Result<TcpStream> {
 /// `MaybeTlsStream`, whichever variant it is. The socket itself is
 /// unencrypted regardless of what travels over it, so `set_read_timeout`
 /// means the same thing either way.
-fn set_stream_read_timeout(stream: &MaybeTlsStream<TcpStream>, timeout: Duration) -> io::Result<()> {
+fn set_stream_read_timeout(
+    stream: &MaybeTlsStream<TcpStream>,
+    timeout: Duration,
+) -> io::Result<()> {
     match stream {
         MaybeTlsStream::Plain(s) => s.set_read_timeout(Some(timeout)),
         MaybeTlsStream::Rustls(s) => s.sock.set_read_timeout(Some(timeout)),
@@ -185,7 +181,7 @@ impl Handshake for SocketHandshake<'_> {
                 Err(e) => {
                     return Err(io::Error::other(format!(
                         "handshake: reading the reply failed: {e}"
-                    )))
+                    )));
                 }
             }
         }
@@ -231,16 +227,20 @@ pub fn connect(
         .map_err(|e| io::Error::other(format!("could not build the request: {e}")))?;
 
     let connector = Connector::Rustls(client_config(&params.trust, &params.who)?);
-    let (mut socket, _response) =
-        client_tls_with_config(request, stream, None, Some(connector)).map_err(|e| {
-            io::Error::other(format!("WebSocket upgrade to wss://{host}:{port} failed: {e}"))
+    let (mut socket, _response) = client_tls_with_config(request, stream, None, Some(connector))
+        .map_err(|e| {
+            io::Error::other(format!(
+                "WebSocket upgrade to wss://{host}:{port} failed: {e}"
+            ))
         })?;
 
     // The dialect's own post-upgrade authentication, if it has one. Run
     // before the reader thread starts, so nothing competes for the socket
     // and a failure here is reported to the caller rather than to a sink.
     set_stream_read_timeout(socket.get_ref(), HANDSHAKE_TIMEOUT)?;
-    dialect.handshake(&mut SocketHandshake { socket: &mut socket })?;
+    dialect.handshake(&mut SocketHandshake {
+        socket: &mut socket,
+    })?;
 
     set_stream_read_timeout(socket.get_ref(), POLL_TIMEOUT)?;
 
@@ -274,80 +274,82 @@ pub fn connect(
     // that state would stall a burst of console output by a full
     // POLL_TIMEOUT per message -- the opposite of this change's purpose.
     let mut idle = false;
-    let reader_thread = std::thread::spawn(move || loop {
-        if reader_stop.load(Ordering::Relaxed) {
-            break;
-        }
-        // Wait for the socket to become readable BEFORE taking the lock.
-        //
-        // The obvious loop -- lock, then `read()` with a POLL_TIMEOUT --
-        // holds the mutex for the entire idle wait, because an idle
-        // connection is precisely the case where the read blocks the full
-        // timeout. `write()`, `resize()` and the keepalive all contend on
-        // that same mutex, so a keystroke typed into an idle session
-        // waited ~100ms on average and 200ms worst case just to be framed.
-        // That is felt directly on the Proxmox console path.
-        //
-        // `peek` on a duplicate handle does the waiting outside the lock:
-        // it blocks (bounded by the same POLL_TIMEOUT, so the `stop` flag
-        // is still checked just as often) and returns without consuming
-        // anything. While it waits, the mutex is free and a writer takes
-        // it immediately.
-        //
-        // The peek result is a HINT, never a decision. Under TLS,
-        // readable bytes may be a partial record that yields no plaintext,
-        // and a peeked byte may belong to a frame tungstenite has already
-        // buffered -- so the code below still handles a would-block from
-        // `read()` exactly as before. It is an optimisation of *when* the
-        // lock is taken, not a change to what counts as data.
-        if idle
-            && let Some(waiter) = reader_waiter.as_ref()
-        {
-            let mut probe = [0u8; 1];
-            match waiter.peek(&mut probe) {
-                // Readable, or the peer closed (peek returns 0 at
-                // EOF): either way there is something for `read()` to
-                // act on.
-                Ok(_) => {}
-                Err(ref e) if would_block(e) => continue,
-                // A real error is left for `read()` below to surface,
-                // so the reporting stays in one place.
-                Err(_) => {}
-            }
-        }
-        // Now the lock, held only for as long as the read itself takes.
-        let outcome = {
-            let Ok(mut sock) = reader_socket.lock() else { break };
-            sock.read()
-        };
-        // A read that produced nothing means the buffer is drained, so the
-        // next iteration should wait on the socket rather than spin.
-        idle = matches!(&outcome, Err(WsError::Io(e)) if would_block(e));
-        match outcome {
-            Ok(Message::Binary(data)) => {
-                reader_sink.on_bytes(&reader_dialect.decode_data(&data));
-            }
-            Ok(Message::Text(text)) => {
-                reader_sink.on_bytes(&reader_dialect.decode_data(text.as_bytes()));
-            }
-            Ok(Message::Close(_)) => {
-                reader_sink.on_closed("the server closed the WebSocket");
+    let reader_thread = std::thread::spawn(move || {
+        loop {
+            if reader_stop.load(Ordering::Relaxed) {
                 break;
             }
-            // tungstenite answers pings itself.
-            Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_)) => continue,
-            Err(WsError::Io(e)) if would_block(&e) => {
-                // What lets the loop get back to checking `stop` in
-                // bounded time.
-                continue;
+            // Wait for the socket to become readable BEFORE taking the lock.
+            //
+            // The obvious loop -- lock, then `read()` with a POLL_TIMEOUT --
+            // holds the mutex for the entire idle wait, because an idle
+            // connection is precisely the case where the read blocks the full
+            // timeout. `write()`, `resize()` and the keepalive all contend on
+            // that same mutex, so a keystroke typed into an idle session
+            // waited ~100ms on average and 200ms worst case just to be framed.
+            // That is felt directly on the Proxmox console path.
+            //
+            // `peek` on a duplicate handle does the waiting outside the lock:
+            // it blocks (bounded by the same POLL_TIMEOUT, so the `stop` flag
+            // is still checked just as often) and returns without consuming
+            // anything. While it waits, the mutex is free and a writer takes
+            // it immediately.
+            //
+            // The peek result is a HINT, never a decision. Under TLS,
+            // readable bytes may be a partial record that yields no plaintext,
+            // and a peeked byte may belong to a frame tungstenite has already
+            // buffered -- so the code below still handles a would-block from
+            // `read()` exactly as before. It is an optimisation of *when* the
+            // lock is taken, not a change to what counts as data.
+            if idle && let Some(waiter) = reader_waiter.as_ref() {
+                let mut probe = [0u8; 1];
+                match waiter.peek(&mut probe) {
+                    // Readable, or the peer closed (peek returns 0 at
+                    // EOF): either way there is something for `read()` to
+                    // act on.
+                    Ok(_) => {}
+                    Err(ref e) if would_block(e) => continue,
+                    // A real error is left for `read()` below to surface,
+                    // so the reporting stays in one place.
+                    Err(_) => {}
+                }
             }
-            Err(WsError::ConnectionClosed | WsError::AlreadyClosed) => {
-                reader_sink.on_closed("the server closed the WebSocket");
-                break;
-            }
-            Err(e) => {
-                reader_sink.on_closed(&e.to_string());
-                break;
+            // Now the lock, held only for as long as the read itself takes.
+            let outcome = {
+                let Ok(mut sock) = reader_socket.lock() else {
+                    break;
+                };
+                sock.read()
+            };
+            // A read that produced nothing means the buffer is drained, so the
+            // next iteration should wait on the socket rather than spin.
+            idle = matches!(&outcome, Err(WsError::Io(e)) if would_block(e));
+            match outcome {
+                Ok(Message::Binary(data)) => {
+                    reader_sink.on_bytes(&reader_dialect.decode_data(&data));
+                }
+                Ok(Message::Text(text)) => {
+                    reader_sink.on_bytes(&reader_dialect.decode_data(text.as_bytes()));
+                }
+                Ok(Message::Close(_)) => {
+                    reader_sink.on_closed("the server closed the WebSocket");
+                    break;
+                }
+                // tungstenite answers pings itself.
+                Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_)) => continue,
+                Err(WsError::Io(e)) if would_block(&e) => {
+                    // What lets the loop get back to checking `stop` in
+                    // bounded time.
+                    continue;
+                }
+                Err(WsError::ConnectionClosed | WsError::AlreadyClosed) => {
+                    reader_sink.on_closed("the server closed the WebSocket");
+                    break;
+                }
+                Err(e) => {
+                    reader_sink.on_closed(&e.to_string());
+                    break;
+                }
             }
         }
     });
@@ -372,7 +374,9 @@ pub fn connect(
                     continue;
                 }
                 waited = Duration::ZERO;
-                let Ok(mut sock) = ka_socket.lock() else { break };
+                let Ok(mut sock) = ka_socket.lock() else {
+                    break;
+                };
                 if sock.send(Message::Binary(frame.clone().into())).is_err() {
                     // The reader thread reports the real reason; this one
                     // just stops.
